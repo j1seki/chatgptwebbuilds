@@ -39,8 +39,8 @@ fn launch(s: State) -> bool needs { std.sys.Process } {
 
     let opts = std.sys.SpawnOptions {
         stdin: .Null
-        stdout: .Inherit
-        stderr: .Inherit
+        stdout: .Null
+        stderr: .Null
         own_group: false
         reset_sigpipe: false
         detached: true
