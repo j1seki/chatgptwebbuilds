@@ -50,7 +50,10 @@ fn launch(s: State) -> bool needs { std.sys.Process } {
         let detached = std.sys.IoChild.detach(move child)
         match detached {
             .Ok(_) => true
-            .Err(_) => false
+            .Err(error) => {
+                std.sys.IoChild.abort(move error.child)
+                false
+            }
         }
     } catch {
         _ => false
