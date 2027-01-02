@@ -47,8 +47,11 @@ fn launch(s: State) -> bool needs { std.sys.Process } {
     }
     try {
         let child = std.sys.spawn_io(cmd, opts)?
-        let _pid = std.sys.IoChild.detach(move child)?
-        true
+        let detached = std.sys.IoChild.detach(move child)
+        match detached {
+            .Ok(_) => true
+            .Err(_) => false
+        }
     } catch {
         _ => false
     }
@@ -110,4 +113,12 @@ pub fn main() -> u8 needs { std.sys.Process } {
     provide { ui.WindowHost, std.sys.SystemProcess } {
         ui.run("ezmpv — HLS launcher", 760.0, 650.0, State {}, draw, on)
     }
+}
+
+
+test "default headers and browser identity are configured" {
+    let s = State {}
+    assert s.origin == "https://cinejoy.pk"
+    assert s.referer == "https://cinejoy.pk/"
+    assert s.user_agent.len > 0
 }
