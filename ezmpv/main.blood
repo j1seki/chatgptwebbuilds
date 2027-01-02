@@ -1,0 +1,114 @@
+namespace ezmpv
+
+const DEFAULT_UA: str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+@derive(Copy, Eq)
+enum Msg {
+    Stream(str)
+    Subtitle(str)
+    Origin(str)
+    Referer(str)
+    UserAgent(str)
+    Player(str)
+    Launch
+}
+
+@derive(Copy)
+struct State {
+    stream: str = ""
+    subtitle: str = ""
+    origin: str = "https://cinejoy.pk"
+    referer: str = "https://cinejoy.pk/"
+    user_agent: str = DEFAULT_UA
+    player: str = "mpv.exe"
+    status: str = "Ready. Enter an HLS URL and optionally a subtitle URL."
+}
+
+fn launch(s: State) -> bool needs { std.sys.Process } {
+    if s.stream.len == 0 { return false }
+    let program = if s.player.len == 0 { "mpv.exe" } else { s.player }
+    let cmd = std.sys.command(program)
+    std.sys.arg(mut cmd, "--force-window=yes")
+    std.sys.arg(mut cmd, "--user-agent=${s.user_agent}")
+    if s.referer.len > 0 { std.sys.arg(mut cmd, "--referrer=${s.referer}") }
+    if s.origin.len > 0 { std.sys.arg(mut cmd, "--http-header-fields=Origin: ${s.origin}") }
+    if s.subtitle.len > 0 {
+        std.sys.arg(mut cmd, "--sub-file=${s.subtitle}")
+        std.sys.arg(mut cmd, "--slang=en")
+    }
+    std.sys.arg(mut cmd, s.stream)
+
+    let opts = std.sys.SpawnOptions {
+        stdin: .Null
+        stdout: .Inherit
+        stderr: .Inherit
+        own_group: false
+        reset_sigpipe: false
+        detached: true
+    }
+    try {
+        let child = std.sys.spawn_io(cmd, opts)?
+        let _pid = std.sys.IoChild.detach(move child)?
+        true
+    } catch {
+        _ => false
+    }
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let theme = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(theme.bg), pad: ui.Insets.all(26.0) })
+    let title = v.style(ui.Style { font: ui.Font.sized(24.0, ui.FACE_SEMIBOLD) })
+    let muted = v.style(ui.Style { color: .Some(theme.muted) })
+    let input = ui.FieldSpec { w: .Fill, h: .Fixed(36.0), font: .Some(ui.Font.body()) }
+    let btn = ui.kit.ButtonStyle { kind: .Primary, size: .Lg, radius: 10.0, fill: true }
+
+    v.col("root", ui.Box { h: .Fill, gap: 13.0, style: root }) { mut v =>
+        v.text("title", "ezmpv", title)
+        v.text("subtitle", "Build an mpv launch from stream and request headers.", muted)
+        v.field("stream", "HLS / M3U8 URL", s.stream, input) { move value => .Stream(move value) }
+        v.field("subtitle_url", "Subtitle URL (VTT / SRT)", s.subtitle, input) { move value => .Subtitle(move value) }
+        v.row("headers", ui.Box { gap: 12.0 }) { mut v =>
+            v.col("origin_col", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                v.field("origin", "Origin", s.origin, input) { move value => .Origin(move value) }
+            }
+            v.col("referer_col", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                v.field("referer", "Referer", s.referer, input) { move value => .Referer(move value) }
+            }
+        }
+        v.field("user_agent", "User-Agent (Chrome preset)", s.user_agent, input) { move value => .UserAgent(move value) }
+        v.field("player", "mpv executable (PATH or full path)", s.player, input) { move value => .Player(move value) }
+        v.row("actions", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            ui.kit.button(mut v, "launch", "Open in mpv", btn, .Dark, .Launch)
+            v.text("status", s.status, muted)
+        }
+        v.text("note", "Arguments are passed directly to mpv; no shell command is constructed.", muted)
+    }
+}
+
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Process } {
+    match msg {
+        .Stream(value) => s.stream = move value
+        .Subtitle(value) => s.subtitle = move value
+        .Origin(value) => s.origin = move value
+        .Referer(value) => s.referer = move value
+        .UserAgent(value) => s.user_agent = move value
+        .Player(value) => s.player = move value
+        .Launch => {
+            if s.stream.len == 0 {
+                s.status = "Enter an HLS / M3U8 URL first."
+            } else if launch(s) {
+                s.status = "mpv launched."
+            } else {
+                s.status = "Could not launch mpv. Check the executable path and URLs."
+            }
+        }
+    }
+    move cmds
+}
+
+pub fn main() -> u8 needs { std.sys.Process } {
+    provide { ui.WindowHost, std.sys.SystemProcess } {
+        ui.run("ezmpv — HLS launcher", 760.0, 650.0, State {}, draw, on)
+    }
+}
