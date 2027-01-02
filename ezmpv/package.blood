@@ -1,0 +1,15 @@
+Package {
+    name: "ezmpv"
+    version: "0.1.0"
+    entry: "ezmpv.main"
+    toolchain: "0.0.30"
+    caps: [.Process]
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+    ]
+}
