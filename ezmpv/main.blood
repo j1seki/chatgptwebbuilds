@@ -49,9 +49,9 @@ fn launch(s: State) -> bool needs { std.sys.Process } {
         let child = std.sys.spawn_io(cmd, opts)?
         let detached = std.sys.IoChild.detach(move child)
         match detached {
-            .Ok(_) => true
-            .Err(error) => {
-                std.sys.IoChild.abort(move error.child)
+            std.Result.Ok { value: _ } => true
+            std.Result.Err { error: std.sys.IoDetachError { child, error: _ } } => {
+                std.sys.IoChild.abort(move child)
                 false
             }
         }
