@@ -1,0 +1,100 @@
+name: ezmpv Windows build and release
+
+on:
+  push:
+    branches: [ezmpv]
+    paths:
+      - "ezmpv/**"
+      - ".github/workflows/ezmpv.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "ezmpv/**"
+      - ".github/workflows/ezmpv.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install LLVM
+        shell: pwsh
+        run: |
+          choco install llvm --no-progress -y
+          "$env:ProgramFiles\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Install Blood 0.0.30
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1" -OutFile "$env:RUNNER_TEMP\install-blood.ps1"
+          pwsh -NoProfile -File "$env:RUNNER_TEMP\install-blood.ps1" -Version 0.0.30 -NoPathUpdate
+          "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Resolve Blood packages
+        working-directory: ezmpv
+        shell: pwsh
+        run: blood pkg lock
+
+      - name: Check and test
+        working-directory: ezmpv
+        shell: pwsh
+        run: |
+          blood check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          blood test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build optimized GUI executable
+        working-directory: ezmpv
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ..\dist | Out-Null
+          blood build --release --lto thin --opt 3 ezmpv.main -o ..\dist\ezmpv.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path ..\dist\ezmpv.exe)) { throw "Blood did not produce ezmpv.exe" }
+
+      - name: Verify Windows GUI subsystem
+        shell: pwsh
+        run: |
+          $bytes = [System.IO.File]::ReadAllBytes("dist\ezmpv.exe")
+          $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+          if ($pe -lt 64 -or $pe + 90 -gt $bytes.Length) { throw "Invalid PE executable" }
+          $subsystem = [BitConverter]::ToUInt16($bytes, $pe + 24 + 68)
+          if ($subsystem -ne 2) { throw "Expected Windows GUI subsystem (2), got $subsystem" }
+
+      - name: Package portable build
+        shell: pwsh
+        run: |
+          Copy-Item ezmpv\README.md dist\README.md
+          Compress-Archive -Path dist\ezmpv.exe, dist\README.md -DestinationPath dist\ezmpv-windows-x64.zip -Force
+          Get-FileHash dist\ezmpv-windows-x64.zip -Algorithm SHA256 | Format-List
+
+      - name: Upload Actions artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ezmpv-windows-x64
+          path: dist/ezmpv-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish branch build to GitHub Releases
+        if: github.event_name == 'push' && github.ref == 'refs/heads/ezmpv'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ezmpv-latest
+          target_commitish: ezmpv
+          name: ezmpv latest (ezmpv branch)
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: dist/ezmpv-windows-x64.zip
